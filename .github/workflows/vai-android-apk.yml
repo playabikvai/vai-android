@@ -1,0 +1,39 @@
+name: Build VAI Android APK
+on:
+  push:
+    branches: [main]
+    paths: [android/**, lib/**, assets/**, fonts/**, pubspec.yaml, pubspec.lock, .github/workflows/vai-android-apk.yml]
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Flutter 3.50.1
+        run: |
+          curl -fL --retry 3 https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.50.1-stable.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Install Android SDK packages
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+      - name: Build and verify APK
+        run: |
+          chmod +x android/gradlew
+          flutter pub get
+          flutter analyze --no-pub
+          flutter build apk --no-pub --release --target-platform android-arm64,android-x64
+          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/VAI-Android.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$RUNNER_TEMP/VAI-Android.apk"
+          unzip -Z1 "$RUNNER_TEMP/VAI-Android.apk" | grep -Fx lib/arm64-v8a/libapp.so
+          unzip -Z1 "$RUNNER_TEMP/VAI-Android.apk" | grep -Fx lib/x86_64/libapp.so
+      - name: Publish prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "vai-android-0.1.0-${GITHUB_RUN_ID}" "$RUNNER_TEMP/VAI-Android.apk" --target "$GITHUB_SHA" --prerelease --title "VAI Android 0.1.0 Preview" --notes "Flutter Android preview for arm64-v8a and x86_64, signed with a test key."
