@@ -1,0 +1,18 @@
+name: Publish VAI 0.2.0 ARM64
+on:
+  push:
+    branches: [distribution/vai-0.2.0-arm64]
+    paths: [android-apk/VAI-Android-arm64-v8a.apk]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and attach ARM64 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo '806707b664e5666dfe82ddc7b639127995161f312472c26c0224adc35c7cffe0  android-apk/VAI-Android-arm64-v8a.apk' | sha256sum --check
+          gh release upload vai-android-0.2.0-47516461750 android-apk/VAI-Android-arm64-v8a.apk --repo "$GITHUB_REPOSITORY"
