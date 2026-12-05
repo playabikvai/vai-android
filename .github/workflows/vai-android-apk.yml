@@ -33,6 +33,10 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$RUNNER_TEMP/VAI-Android.apk"
           unzip -Z1 "$RUNNER_TEMP/VAI-Android.apk" | grep -Fx lib/arm64-v8a/libapp.so
           unzip -Z1 "$RUNNER_TEMP/VAI-Android.apk" | grep -Fx lib/x86_64/libapp.so
+          unzip -Z1 "$RUNNER_TEMP/VAI-Android.apk" > "$RUNNER_TEMP/vai-apk-contents.txt"
+          for font in fonts/*.otf; do
+            grep -Fx "assets/flutter_assets/$font" "$RUNNER_TEMP/vai-apk-contents.txt"
+          done
       - name: Publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}

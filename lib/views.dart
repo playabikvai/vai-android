@@ -1238,13 +1238,21 @@ class _NowPlayingState extends State<NowPlaying> {
                   child: Semantics(
                     key: ValueKey(playing),
                     label: name,
-                    child: CNIcon(
-                      customIcon: glyph,
-                      size: 27,
-                      color: night
-                          ? const Color(0xff101515)
-                          : const Color(0xffffffff),
-                    ),
+                    child: kIsWeb
+                        ? Icon(
+                            glyph,
+                            size: 27,
+                            color: night
+                                ? const Color(0xff101515)
+                                : const Color(0xffffffff),
+                          )
+                        : CNIcon(
+                            customIcon: glyph,
+                            size: 27,
+                            color: night
+                                ? const Color(0xff101515)
+                                : const Color(0xffffffff),
+                          ),
                   ),
                 ),
         );

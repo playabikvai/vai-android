@@ -28,3 +28,44 @@ flutter:
   assets:
     - assets/
     - assets/images/
+  fonts:
+    - family: Sohne
+      fonts:
+        - asset: fonts/SohneBreit-Leicht.otf
+          weight: 300
+        - asset: fonts/SohneBreit-Buch.otf
+          weight: 400
+        - asset: fonts/SohneBreit-Kraeftig.otf
+          weight: 500
+        - asset: fonts/Sohne-Halbfett.otf
+          weight: 600
+        - asset: fonts/Sohne-Dreiviertelfett.otf
+          weight: 700
+        - asset: fonts/Sohne-Fett.otf
+          weight: 800
+        - asset: fonts/Sohne-Extrafett.otf
+          weight: 900
+    - family: SohneBreit
+      fonts:
+        - asset: fonts/SohneBreit-Dreiviertelfett.otf
+          weight: 700
+    - family: SohneSchmal
+      fonts:
+        - asset: fonts/SohneSchmal-Leicht.otf
+          weight: 300
+    - family: SohneMono
+      fonts:
+        - asset: fonts/SohneMono-Dreiviertelfett.otf
+          weight: 700
+        - asset: fonts/SohneMono-Fett.otf
+          weight: 800
+        - asset: fonts/SohneMono-Extrafett.otf
+          weight: 900
+    - family: Rokh
+      fonts:
+        - asset: fonts/Rokh-Regular.otf
+          weight: 400
+        - asset: fonts/Rokh-Medium.otf
+          weight: 500
+        - asset: fonts/Rokh-SemiBold.otf
+          weight: 600
