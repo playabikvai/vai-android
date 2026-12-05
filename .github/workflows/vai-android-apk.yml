@@ -50,7 +50,7 @@ jobs:
           apk="$RUNNER_TEMP/$artifact.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "$apk"
           if [[ "$artifact" == VAI-Android-signed ]]; then
-            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/vai-signature.txt"
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs --min-sdk-version 23 "$apk" > "$RUNNER_TEMP/vai-signature.txt"
             grep -Fx 'Verified using v1 scheme (JAR signing): true' "$RUNNER_TEMP/vai-signature.txt"
             grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/vai-signature.txt"
             grep -Fx 'Signer #1 certificate SHA-256 digest: 513eab6affb8b1688f023b9de4a22ad3a8e958be185d0736a8437bfed125d5ef' "$RUNNER_TEMP/vai-signature.txt"
