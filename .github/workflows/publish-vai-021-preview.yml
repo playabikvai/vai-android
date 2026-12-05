@@ -1,0 +1,24 @@
+name: Publish VAI 0.2.1 test APK
+on:
+  push:
+    branches: [distribution/vai-0.2.1]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download verified APK and publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GH_REPO/actions/runs/47524641528"             --jq '[.conclusion, .head_sha] | @tsv' |
+            grep -Fx $'success\tbf9df344d4e365a3db5c2b0c5887ac3f588ca0ff'
+          gh api "repos/$GH_REPO/actions/artifacts/15934244062/zip" > verified.zip
+          echo 'eebd70a85dead94bf54089ba0f95cdbe3eacfe69c6e9bcd5cdd5dc9bfe61e8ab  verified.zip' | sha256sum -c
+          unzip -p verified.zip VAI-Android-signed.apk > VAI-Android-0.2.1.apk
+          test -s VAI-Android-0.2.1.apk
+          gh release create vai-android-0.2.1 VAI-Android-0.2.1.apk             --target bf9df344d4e365a3db5c2b0c5887ac3f588ca0ff             --prerelease --title 'VAI Android 0.2.1 Preview'             --notes 'Signed test APK for arm64-v8a and x86_64. Download the APK under Assets to test on an Android device. The build, test and signature checks passed in [GitHub Actions](https://github.com/playabikvai/vai-android/actions/runs/47524641528).'
