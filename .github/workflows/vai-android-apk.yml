@@ -27,6 +27,7 @@ jobs:
           chmod +x android/gradlew
           flutter pub get
           flutter analyze --no-pub
+          flutter test --no-pub
           flutter build apk --no-pub --release --target-platform android-arm64,android-x64
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/VAI-Android.apk"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$RUNNER_TEMP/VAI-Android.apk"
@@ -36,4 +37,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "vai-android-0.1.0-${GITHUB_RUN_ID}" "$RUNNER_TEMP/VAI-Android.apk" --target "$GITHUB_SHA" --prerelease --title "VAI Android 0.1.0 Preview" --notes "Flutter Android preview for arm64-v8a and x86_64, signed with a test key."
+          gh release create "vai-android-0.2.0-${GITHUB_RUN_ID}" "$RUNNER_TEMP/VAI-Android.apk" --target "$GITHUB_SHA" --prerelease --title "VAI Android 0.2.0 Preview" --notes "Flutter Android preview for arm64-v8a and x86_64, signed with a test key."

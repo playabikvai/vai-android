@@ -166,6 +166,18 @@ class VaiPlayer {
     onChange?.call();
   }
 
+  void reorder(int from, int to) {
+    if (from <= index ||
+        from >= queue.length ||
+        to <= index ||
+        to > queue.length) {
+      return;
+    }
+    final item = queue.removeAt(from);
+    queue.insert(to.clamp(0, queue.length), item);
+    onChange?.call();
+  }
+
   Future<void> reset() async {
     ++_loadId;
     _sleepTimer?.cancel();

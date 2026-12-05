@@ -658,21 +658,36 @@ class _SignInState extends State<SignIn> {
                   ),
                 const SizedBox(height: 16),
                 if (busy)
-                  const CupertinoActivityIndicator()
+                  const CNProgressIndicator(
+                    style: CNProgressStyle.spinner,
+                    autoHideOnModal: false,
+                  )
                 else
-                  CNButton(
-                    label: 'Sign in',
-                    onPressed: submit,
-                    config: const CNButtonConfig(
-                      style: CNButtonStyle.prominentGlass,
-                    ),
-                  ),
+                  VaiGlassButton(label: 'Sign in', onPressed: submit),
                 CupertinoButton(
-                  onPressed: () => launchUrl(
-                    Uri.parse('${VaiApi.origin}/auth'),
-                    mode: LaunchMode.externalApplication,
-                  ),
-                  child: const Text('Create or recover an account'),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final account = await Navigator.of(context)
+                              .push<Json>(
+                                CupertinoPageRoute(
+                                  builder: (_) => SignupPage(api: widget.api),
+                                ),
+                              );
+                          if (account != null && context.mounted) {
+                            Navigator.pop(context, account);
+                          }
+                        },
+                  child: const Text('Create an account with an email code'),
+                ),
+                CupertinoButton(
+                  onPressed: busy
+                      ? null
+                      : () => launchUrl(
+                          Uri.parse('${VaiApi.origin}/auth'),
+                          mode: LaunchMode.externalApplication,
+                        ),
+                  child: const Text('Recover your account'),
                 ),
               ],
             ),
@@ -709,7 +724,9 @@ class SearchPage extends StatefulWidget {
 }
 
 class _SearchPageState extends State<SearchPage> {
-  final query = TextEditingController();
+  String query = '';
+  final searchController = CNSearchBarController();
+  static const categories = ['songs', 'artists', 'releases'];
   Timer? debounce;
   String category = 'songs';
   int request = 0;
@@ -719,7 +736,7 @@ class _SearchPageState extends State<SearchPage> {
 
   void search() {
     debounce?.cancel();
-    final value = query.text.trim();
+    final value = query.trim();
     final token = ++request;
     setState(() {
       error = null;
@@ -764,23 +781,28 @@ class _SearchPageState extends State<SearchPage> {
   Widget build(BuildContext context) => [
     Text('Search', style: title(context, 42)),
     const SizedBox(height: 15),
-    CupertinoSearchTextField(
-      controller: query,
+    CNSearchBar(
+      controller: searchController,
       placeholder: 'Tracks, artists, albums',
-      onChanged: (_) => search(),
+      expandable: false,
+      initiallyExpanded: true,
+      labelFontFamily: vaiFont,
+      recentsAutosaveName: 'vai-catalog',
+      onChanged: (value) {
+        query = value;
+        search();
+      },
     ),
     const SizedBox(height: 12),
-    CupertinoSlidingSegmentedControl<String>(
-      groupValue: category,
-      children: const {
-        'songs': Text('Tracks'),
-        'artists': Text('Artists'),
-        'releases': Text('Releases'),
-      },
-      onValueChanged: (value) {
-        if (value == null || value == category) return;
+    CNSegmentedControl(
+      labels: const ['Tracks', 'Artists', 'Releases'],
+      labelFontFamily: vaiFont,
+      selectedIndex: categories.indexOf(category),
+      onValueChanged: (index) {
+        if (categories[index] == category) return;
+        unawaited(HapticFeedback.selectionClick());
         setState(() {
-          category = value;
+          category = categories[index];
           result = [];
         });
         search();
@@ -795,7 +817,10 @@ class _SearchPageState extends State<SearchPage> {
     if (busy)
       const Padding(
         padding: EdgeInsets.all(22),
-        child: CupertinoActivityIndicator(),
+        child: CNProgressIndicator(
+          style: CNProgressStyle.spinner,
+          autoHideOnModal: false,
+        ),
       )
     else if (error != null)
       EmptyState(
@@ -803,7 +828,7 @@ class _SearchPageState extends State<SearchPage> {
         'Search unavailable',
         error!,
       )
-    else if (query.text.trim().length < 2)
+    else if (query.trim().length < 2)
       const EmptyState(
         CupertinoIcons.search,
         'Find your next favorite',
@@ -851,7 +876,6 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void dispose() {
     debounce?.cancel();
-    query.dispose();
     super.dispose();
   }
 }
@@ -935,7 +959,10 @@ class _CatalogDetailState extends State<CatalogDetail> {
                 ),
               const SizedBox(height: 20),
               if (snapshot.connectionState == ConnectionState.waiting)
-                const CupertinoActivityIndicator()
+                const CNProgressIndicator(
+                  style: CNProgressStyle.spinner,
+                  autoHideOnModal: false,
+                )
               else if (snapshot.hasError)
                 EmptyState(
                   CupertinoIcons.exclamationmark_circle,
@@ -968,6 +995,8 @@ class NowPlaying extends StatefulWidget {
     required this.run,
     required this.menu,
     required this.artist,
+    required this.album,
+    required this.playlist,
     this.customAccent,
   });
   final VaiPlayer player;
@@ -977,6 +1006,8 @@ class NowPlaying extends StatefulWidget {
   final Future<void> Function(Future<void> Function()) run;
   final Future<void> Function(Track) menu;
   final Future<void> Function(String) artist;
+  final Future<void> Function(Track) album;
+  final Future<void> Function(Track) playlist;
   final Color? customAccent;
   @override
   State<NowPlaying> createState() => _NowPlayingState();
@@ -1006,9 +1037,10 @@ class _NowPlayingState extends State<NowPlaying> {
 
   Future<void> chooseSleepTimer() async {
     final player = widget.player;
-    final result = await CNBottomSheet.showCupertino<DateTime>(
+    final result = await showGlassSheet<DateTime>(
       context: context,
-      pageBuilder: (context) => SleepTimerPage(initial: player.sleepUntil),
+      detents: const [GlassSheetDetent.medium, GlassSheetDetent.large],
+      builder: (context) => SleepTimerPage(initial: player.sleepUntil),
     );
     if (!mounted || result == null) return;
     player.setSleepTimer(result == SleepTimerPage.cancelTimer ? null : result);
@@ -1020,342 +1052,624 @@ class _NowPlayingState extends State<NowPlaying> {
     return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
   }
 
+  Widget ambient(Track track, bool night) => Positioned.fill(
+    child: IgnorePointer(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ColoredBox(
+            color: night ? const Color(0xff132024) : const Color(0xfff4f4f2),
+          ),
+          Opacity(
+            opacity: night ? .85 : .34,
+            child: Transform.scale(
+              scale: 1.22,
+              child: ImageFiltered(
+                imageFilter: ui.ImageFilter.blur(
+                  sigmaX: 62,
+                  sigmaY: 62,
+                  tileMode: TileMode.clamp,
+                ),
+                child: ColorFiltered(
+                  colorFilter: const ColorFilter.matrix([
+                    1.16,
+                    -.39,
+                    -.04,
+                    0,
+                    0,
+                    -.12,
+                    .89,
+                    -.04,
+                    0,
+                    0,
+                    -.12,
+                    -.39,
+                    1.24,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                  ]),
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    child: Artwork(
+                      api: widget.api,
+                      track: track,
+                      size: 188,
+                      radius: 0,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                stops: const [0, .46, 1],
+                colors: night
+                    ? const [
+                        Color(0x23050607),
+                        Color(0x44050607),
+                        Color(0xa0050607),
+                      ]
+                    : const [
+                        Color(0x88f4f4f2),
+                        Color(0x9af4f4f2),
+                        Color(0xe4f4f4f2),
+                      ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget progress(Track track, Color tint) {
+    final player = widget.player;
+    return StreamBuilder<Duration>(
+      stream: player.audio.positionStream,
+      initialData: player.audio.position,
+      builder: (context, snapshot) {
+        final duration =
+            player.audio.duration ?? Duration(seconds: track.duration);
+        final max = duration.inMilliseconds.clamp(1, 200000000).toDouble();
+        return ValueListenableBuilder<double?>(
+          valueListenable: scrub,
+          builder: (context, pending, _) {
+            final value =
+                (pending ??
+                        (snapshot.data ?? Duration.zero).inMilliseconds
+                            .toDouble())
+                    .clamp(0.0, max);
+            return Column(
+              children: [
+                Semantics(
+                  label: 'Playback position',
+                  child: GlassSlider(
+                    value: value,
+                    max: max,
+                    tint: tint,
+                    semanticFormatter: (value) =>
+                        time(Duration(milliseconds: value.round())),
+                    onChangeStart: (_) =>
+                        unawaited(HapticFeedback.selectionClick()),
+                    onChanged: player.partyPlayback
+                        ? null
+                        : (value) => scrub.value = value,
+                    onChangeEnd: player.partyPlayback
+                        ? null
+                        : (value) => perform(() async {
+                            try {
+                              await player.audio.seek(
+                                Duration(milliseconds: value.round()),
+                              );
+                            } finally {
+                              if (mounted) scrub.value = null;
+                            }
+                          }),
+                  ),
+                ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      time(Duration(milliseconds: value.round())),
+                      style: clockStyle(context),
+                    ),
+                    Text(time(duration), style: clockStyle(context)),
+                  ],
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  TextStyle clockStyle(BuildContext context) => caption(context).copyWith(
+    fontFamily: vaiMonoFont,
+    fontFamilyFallback: const [vaiFont, ...vaiFontFallback],
+    fontSize: 11,
+    fontFeatures: const [ui.FontFeature.tabularFigures()],
+  );
+
+  Widget playButton(bool night) {
+    final player = widget.player;
+    return StreamBuilder<bool>(
+      stream: player.audio.playingStream,
+      initialData: player.audio.playing,
+      builder: (context, state) {
+        final playing = state.data == true;
+        final name = playing ? 'Pause' : 'Play';
+        final glyph = playing
+            ? CupertinoIcons.pause_fill
+            : CupertinoIcons.play_fill;
+        return LiquidGlass(
+          glass: Glass.regular.tint(
+            night ? const Color(0xeaffffff) : const Color(0xef111517),
+          ),
+          shape: const GlassShape.circle(),
+          minSize: const Size.square(58),
+          adaptiveForeground: false,
+          onPressed: () {
+            unawaited(HapticFeedback.lightImpact());
+            unawaited(perform(player.toggle));
+          },
+          child: player.loading
+              ? const CNProgressIndicator(
+                  style: CNProgressStyle.spinner,
+                  autoHideOnModal: false,
+                )
+              : AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  switchInCurve: springCurve,
+                  transitionBuilder: (child, animation) =>
+                      ScaleTransition(scale: animation, child: child),
+                  child: Semantics(
+                    key: ValueKey(playing),
+                    label: name,
+                    child: CNIcon(
+                      customIcon: glyph,
+                      size: 27,
+                      color: night
+                          ? const Color(0xff101515)
+                          : const Color(0xffffffff),
+                    ),
+                  ),
+                ),
+        );
+      },
+    );
+  }
+
+  Widget playbackControls(bool night) {
+    final player = widget.player;
+    return GlassGroup(
+      spacing: 9,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          IconAction(
+            CupertinoIcons.shuffle,
+            player.shuffle ? 'Shuffle on' : 'Shuffle off',
+            () => setState(player.toggleShuffle),
+            tint: player.shuffle ? accent(context) : null,
+          ),
+          IconAction(
+            CupertinoIcons.backward_end_fill,
+            'Previous track',
+            () => perform(() => player.move(-1)),
+          ),
+          playButton(night),
+          IconAction(
+            CupertinoIcons.forward_end_fill,
+            'Next track',
+            () => perform(() => player.move(1)),
+          ),
+          IconAction(
+            player.repeat == VaiRepeat.one
+                ? CupertinoIcons.repeat_1
+                : CupertinoIcons.repeat,
+            'Repeat ${player.repeat.name}',
+            () => perform(player.cycleRepeat),
+            tint: player.repeat == VaiRepeat.off ? null : accent(context),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget artworkAndInfo(Track track, double size, double radius, double gap) {
+    final player = widget.player;
+    final release = label(track.json['releaseId']);
+    final artwork = DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x40000000),
+            offset: Offset(0, 20),
+            blurRadius: 45,
+          ),
+        ],
+      ),
+      child: Artwork(api: widget.api, track: track, size: size, radius: radius),
+    );
+    final liked = widget.liked(track);
+    return Column(
+      children: [
+        StreamBuilder<bool>(
+          stream: player.audio.playingStream,
+          initialData: player.audio.playing,
+          builder: (context, state) => AnimatedScale(
+            scale: state.data == true ? 1.012 : 1,
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 450),
+            curve: springCurve,
+            child: artwork,
+          ),
+        ),
+        SizedBox(height: gap),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  GestureDetector(
+                    onTap: release.isEmpty || track.sample
+                        ? null
+                        : () {
+                            Navigator.pop(context);
+                            unawaited(widget.album(track));
+                          },
+                    child: Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: title(
+                        context,
+                        (MediaQuery.sizeOf(context).width * .049).clamp(18, 24),
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const SizedBox(height: 5),
+                  GestureDetector(
+                    onTap: track.sample
+                        ? null
+                        : () {
+                            Navigator.pop(context);
+                            unawaited(widget.artist(track.artist));
+                          },
+                    child: Text(
+                      track.artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: caption(context).copyWith(
+                        fontSize: (MediaQuery.sizeOf(context).width * .036)
+                            .clamp(13, 16),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            IconAction(
+              liked ? CupertinoIcons.heart_fill : CupertinoIcons.heart,
+              liked ? 'Unlike track' : 'Like track',
+              track.sample
+                  ? null
+                  : () => perform(() => widget.toggleLike(track)),
+              tint: liked ? accent(context) : null,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget queue(double height) {
+    final player = widget.player;
+    final start = player.index + 1;
+    return SizedBox(
+      height: height,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text('Up next', style: title(context, 23))),
+              Text(
+                '${player.queue.length - start} tracks',
+                style: caption(context),
+              ),
+            ],
+          ),
+          if (start >= player.queue.length)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 18),
+              child: Text('Nothing is queued.'),
+            )
+          else
+            Expanded(
+              child: material.ReorderableListView.builder(
+                buildDefaultDragHandles: false,
+                itemCount: player.queue.length - start,
+                onReorderItem: (oldIndex, newIndex) {
+                  setState(
+                    () => player.reorder(start + oldIndex, start + newIndex),
+                  );
+                  unawaited(HapticFeedback.selectionClick());
+                },
+                itemBuilder: (context, index) {
+                  final position = start + index;
+                  final track = player.queue[position];
+                  return Row(
+                    key: ValueKey((position, track.id)),
+                    children: [
+                      Expanded(
+                        child: TrackRow(
+                          api: widget.api,
+                          track: track,
+                          index: index,
+                          onTap: () => perform(
+                            () => player.start(player.queue, position),
+                          ),
+                        ),
+                      ),
+                      ReorderableDragStartListener(
+                        index: index,
+                        child: const Padding(
+                          padding: EdgeInsets.all(10),
+                          child: Icon(
+                            CupertinoIcons.line_horizontal_3,
+                            semanticLabel: 'Reorder track',
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final player = widget.player;
     final track = player.current;
     if (track == null) return const SizedBox.shrink();
     final screen = MediaQuery.sizeOf(context);
-    final artSize = (screen.width - 58)
-        .clamp(0.0, screen.height * (screen.height < 700 ? .29 : .34))
-        .clamp(0.0, 420.0);
+    final short = screen.height <= 680;
+    final night = dark(context);
+    final art = short
+        ? (screen.height * .29).clamp(120.0, 220.0)
+        : (screen.height * .32).clamp(190.0, 310.0);
+    final sliderTint =
+        widget.customAccent ??
+        (night ? const Color(0xfff8f8f8) : const Color(0xff111517));
     return CupertinoPageScaffold(
-      backgroundColor: paper(dark(context)),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: const Alignment(.26, -.6),
-            radius: 1.08,
-            colors: [
-              dark(context) ? const Color(0xff132024) : const Color(0xffe1ebe8),
-              paper(dark(context)),
-            ],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 500),
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(25, 12, 25, 21),
-                children: [
-                  Center(
-                    child: Container(
-                      width: 32,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: muted(context).withValues(alpha: .48),
-                        borderRadius: BorderRadius.circular(9),
-                      ),
+      backgroundColor: night
+          ? const Color(0xff0a1011)
+          : const Color(0xfff4f4f2),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ambient(track, night),
+          SafeArea(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    22,
+                    short ? 9 : 13,
+                    22,
+                    short ? 12 : 24,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: (constraints.maxHeight - (short ? 21 : 37))
+                          .clamp(0, double.infinity),
                     ),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconAction(
-                        CupertinoIcons.chevron_down,
-                        'Close Now Playing',
-                        () => Navigator.pop(context),
-                      ),
-                      Text(
-                        queueVisible ? 'UP NEXT' : 'NOW PLAYING',
-                        style: caption(context).copyWith(
-                          letterSpacing: 1.9,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 11,
-                        ),
-                      ),
-                      GlassPanel(
-                        radius: 22,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            CNPopupMenuButton.icon(
-                              buttonCustomIcon: CupertinoIcons.ellipsis,
-                              semanticLabel: 'Playback options',
-                              autoHideOnModal: false,
-                              tint: ink(context),
-                              items: [
-                                const CNPopupMenuItem(
-                                  label: 'Track options',
-                                  customIcon: CupertinoIcons.music_note,
-                                ),
-                                if (!player.partyPlayback)
-                                  CNPopupMenuItem(
-                                    label: 'Sleep timer',
-                                    subtitle: player.sleepUntil == null
-                                        ? null
-                                        : 'Scheduled',
-                                    customIcon: CupertinoIcons.timer,
-                                  ),
-                              ],
-                              onSelected: (index) {
-                                if (index == 0) {
-                                  unawaited(perform(() => widget.menu(track)));
-                                } else {
-                                  unawaited(chooseSleepTimer());
-                                }
-                              },
-                            ),
-                            // The package's Android fallback supplies the action, but omits custom icon glyphs.
-                            IgnorePointer(
-                              child: Icon(
-                                CupertinoIcons.ellipsis,
-                                size: 20,
-                                color: ink(context),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 13),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 290),
-                    switchInCurve: springCurve,
-                    child: queueVisible
-                        ? SizedBox(
-                            key: const ValueKey('queue'),
-                            height: artSize,
-                            child: ListView.builder(
-                              itemCount: player.queue.length - player.index,
-                              itemBuilder: (_, i) {
-                                final index = player.index + i;
-                                return TrackRow(
-                                  api: widget.api,
-                                  track: player.queue[index],
-                                  index: i,
-                                  onTap: () => perform(
-                                    () => player.start(player.queue, index),
-                                  ),
-                                );
-                              },
-                            ),
-                          )
-                        : Artwork(
-                            key: ValueKey(track.id),
-                            api: widget.api,
-                            track: track,
-                            size: artSize,
-                            radius: 26,
-                          ),
-                  ),
-                  SizedBox(height: screen.height < 700 ? 16 : 25),
-                  Row(
-                    children: [
-                      Expanded(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 410),
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              track.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: title(context, 29),
-                            ),
-                            CupertinoButton(
-                              padding: EdgeInsets.zero,
-                              minimumSize: const Size(0, 31),
-                              onPressed: track.sample
-                                  ? null
-                                  : () {
-                                      Navigator.pop(context);
-                                      unawaited(widget.artist(track.artist));
-                                    },
-                              child: Text(
-                                track.artist,
-                                style: caption(context).copyWith(fontSize: 16),
+                            Container(
+                              width: 35,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(9),
+                                color: ink(context).withValues(alpha: .39),
                               ),
                             ),
-                          ],
-                        ),
-                      ),
-                      if (!track.sample)
-                        IconAction(
-                          widget.liked(track)
-                              ? CupertinoIcons.heart_fill
-                              : CupertinoIcons.heart,
-                          'Like song',
-                          () => perform(() => widget.toggleLike(track)),
-                          tint: pink,
-                        ),
-                    ],
-                  ),
-                  StreamBuilder<Duration>(
-                    stream: player.audio.positionStream,
-                    builder: (context, snapshot) {
-                      final position = snapshot.data ?? Duration.zero;
-                      final duration =
-                          player.audio.duration ??
-                          Duration(seconds: track.duration);
-                      final max = duration.inMilliseconds
-                          .clamp(1, 200000000)
-                          .toDouble();
-                      return ValueListenableBuilder<double?>(
-                        valueListenable: scrub,
-                        builder: (context, pending, _) {
-                          final value =
-                              (pending ?? position.inMilliseconds.toDouble())
-                                  .clamp(0.0, max);
-                          return Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Expanded(
-                                    child: CNSlider(
-                                      enabled: !player.partyPlayback,
-                                      value: value,
-                                      max: max,
-                                      color:
-                                          widget.customAccent ??
-                                          accent(context),
-                                      onChanged: (value) => scrub.value = value,
-                                      onChangeEnd: (value) => perform(() async {
-                                        await player.audio.seek(
-                                          Duration(milliseconds: value.round()),
-                                        );
-                                        if (mounted) scrub.value = null;
-                                      }),
-                                      semanticLabel: 'Playback position',
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                IconAction(
+                                  CupertinoIcons.chevron_down,
+                                  'Close Now Playing',
+                                  () => Navigator.pop(context),
+                                ),
+                                GlassMenuButton(
+                                  semanticLabel: 'Playback options',
+                                  items: [
+                                    GlassMenuItem(
+                                      label: 'Track options',
+                                      icon: CupertinoIcons.music_note,
+                                      onSelected: () => unawaited(
+                                        perform(() => widget.menu(track)),
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              ),
-                              Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Text(
-                                    time(Duration(milliseconds: value.round())),
-                                    style: caption(context),
-                                  ),
-                                  Text(time(duration), style: caption(context)),
-                                ],
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 9),
-                  if (player.partyPlayback)
-                    Center(
-                      child: Text(
-                        'Playback is controlled in V Party.',
-                        style: caption(context),
-                      ),
-                    )
-                  else
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        IconAction(
-                          CupertinoIcons.shuffle,
-                          player.shuffle ? 'Shuffle on' : 'Shuffle off',
-                          () => setState(player.toggleShuffle),
-                          tint: player.shuffle ? accent(context) : null,
-                        ),
-                        IconAction(
-                          CupertinoIcons.backward_end_fill,
-                          'Previous track',
-                          () => perform(() => player.move(-1)),
-                        ),
-                        StreamBuilder<bool>(
-                          stream: player.audio.playingStream,
-                          initialData: player.audio.playing,
-                          builder: (_, state) => LiquidGlass(
-                            shape: const GlassShape.circle(),
-                            minSize: const Size.square(58),
-                            onPressed: () => perform(player.toggle),
-                            child: player.loading
-                                ? const CupertinoActivityIndicator()
-                                : Icon(
-                                    state.data == true
-                                        ? CupertinoIcons.pause_fill
-                                        : CupertinoIcons.play_fill,
-                                    size: 31,
-                                    color: ink(context),
-                                    semanticLabel: state.data == true
-                                        ? 'Pause'
-                                        : 'Play',
-                                  ),
-                          ),
-                        ),
-                        IconAction(
-                          CupertinoIcons.forward_end_fill,
-                          'Next track',
-                          () => perform(() => player.move(1)),
-                        ),
-                        IconAction(
-                          player.repeat == VaiRepeat.one
-                              ? CupertinoIcons.repeat_1
-                              : CupertinoIcons.repeat,
-                          'Repeat ${player.repeat.name}',
-                          () => perform(player.cycleRepeat),
-                          tint: player.repeat == VaiRepeat.off
-                              ? null
-                              : accent(context),
-                        ),
-                      ],
-                    ),
-                  if (!player.partyPlayback)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: StreamBuilder<double>(
-                        stream: player.audio.volumeStream,
-                        initialData: player.audio.volume,
-                        builder: (context, state) => Row(
-                          children: [
-                            Icon(
-                              CupertinoIcons.speaker_fill,
-                              color: muted(context),
-                              size: 15,
+                                    if (!player.partyPlayback)
+                                      GlassMenuItem(
+                                        label: player.sleepUntil == null
+                                            ? 'Sleep timer'
+                                            : 'Sleep timer scheduled',
+                                        icon: CupertinoIcons.timer,
+                                        onSelected: () =>
+                                            unawaited(chooseSleepTimer()),
+                                      ),
+                                  ],
+                                ),
+                              ],
                             ),
-                            Expanded(
-                              child: CNSlider(
-                                value: state.data ?? 1,
-                                semanticLabel: 'Playback volume',
-                                onChanged: (value) =>
-                                    unawaited(player.audio.setVolume(value)),
-                                color: muted(context),
-                              ),
+                            SizedBox(
+                              height: short
+                                  ? 8
+                                  : (screen.height * .025).clamp(12, 24),
                             ),
-                            Icon(
-                              CupertinoIcons.speaker_3_fill,
-                              color: muted(context),
-                              size: 17,
+                            AnimatedSize(
+                              alignment: Alignment.topCenter,
+                              duration: MediaQuery.disableAnimationsOf(context)
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 360),
+                              curve: springCurve,
+                              child: queueVisible && !player.partyPlayback
+                                  ? queue(
+                                      (screen.height * .36).clamp(180.0, 370.0),
+                                    )
+                                  : artworkAndInfo(
+                                      track,
+                                      art.clamp(0, constraints.maxWidth - 44),
+                                      (screen.width * .06).clamp(22.0, 32.0),
+                                      short
+                                          ? 15
+                                          : (screen.height * .035).clamp(
+                                              20.0,
+                                              32.0,
+                                            ),
+                                    ),
+                            ),
+                            SizedBox(height: short ? 10 : 22),
+                            progress(track, sliderTint),
+                            SizedBox(height: short ? 5 : 15),
+                            if (player.partyPlayback)
+                              Text(
+                                'Playback is controlled in V Party.',
+                                style: caption(context),
+                              )
+                            else
+                              playbackControls(night),
+                            SizedBox(height: short ? 8 : 18),
+                            if (!player.partyPlayback)
+                              StreamBuilder<double>(
+                                stream: player.audio.volumeStream,
+                                initialData: player.audio.volume,
+                                builder: (context, state) => Row(
+                                  children: [
+                                    const Icon(
+                                      CupertinoIcons.speaker_fill,
+                                      size: 16,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Semantics(
+                                        label: 'Playback volume',
+                                        child: GlassSlider(
+                                          value: state.data ?? 1,
+                                          tint: sliderTint,
+                                          onChangeStart: (_) => unawaited(
+                                            HapticFeedback.selectionClick(),
+                                          ),
+                                          onChanged: (value) => unawaited(
+                                            player.audio.setVolume(value),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    const Icon(
+                                      CupertinoIcons.speaker_3_fill,
+                                      size: 16,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            SizedBox(height: short ? 7 : 16),
+                            Container(
+                              padding: EdgeInsets.only(top: short ? 7 : 12),
+                              decoration: BoxDecoration(
+                                border: Border(
+                                  top: BorderSide(
+                                    color: ink(context).withValues(alpha: .17),
+                                  ),
+                                ),
+                              ),
+                              child: GlassGroup(
+                                spacing: 10,
+                                child: Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
+                                  children: [
+                                    IconAction(
+                                      CupertinoIcons.list_bullet,
+                                      queueVisible
+                                          ? 'Hide queue'
+                                          : 'Show queue',
+                                      player.partyPlayback
+                                          ? null
+                                          : () => setState(
+                                              () =>
+                                                  queueVisible = !queueVisible,
+                                            ),
+                                      tint: queueVisible
+                                          ? accent(context)
+                                          : null,
+                                    ),
+                                    IconAction(
+                                      CupertinoIcons.share,
+                                      'Share track',
+                                      () => perform(() async {
+                                        await SharePlus.instance.share(
+                                          ShareParams(
+                                            title: 'VAI · ${track.title}',
+                                            text:
+                                                '${track.title} — ${track.artist}',
+                                          ),
+                                        );
+                                      }),
+                                    ),
+                                    IconAction(
+                                      CupertinoIcons.music_note_list,
+                                      'Add to playlist',
+                                      track.sample
+                                          ? null
+                                          : () => perform(
+                                              () => widget.playlist(track),
+                                            ),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             ),
                           ],
                         ),
                       ),
                     ),
-                  const SizedBox(height: 8),
-                  if (!player.partyPlayback)
-                    Center(
-                      child: IconAction(
-                        CupertinoIcons.list_bullet,
-                        'Queue',
-                        () => setState(() => queueVisible = !queueVisible),
-                        tint: queueVisible ? accent(context) : null,
-                      ),
-                    ),
-                ],
-              ),
+                  ),
+                );
+              },
             ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -1380,9 +1694,13 @@ class _SleepTimerPageState extends State<SleepTimerPage> {
   late DateTime selected =
       widget.initial ?? DateTime.now().add(const Duration(minutes: 30));
 
+  double minutes = 30;
+
   @override
   Widget build(BuildContext context) => CupertinoPageScaffold(
+    backgroundColor: const Color(0x00000000),
     navigationBar: CupertinoNavigationBar(
+      backgroundColor: const Color(0x00000000),
       middle: const Text('Sleep timer'),
       leading: IconAction(
         CupertinoIcons.xmark,
@@ -1394,6 +1712,39 @@ class _SleepTimerPageState extends State<SleepTimerPage> {
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${minutes.round()} minutes',
+                  style: title(context, 19),
+                ),
+              ),
+              CNStepper(
+                value: minutes,
+                min: 5,
+                max: 180,
+                step: 5,
+                autoHideOnModal: false,
+                semanticLabel: 'Sleep timer minutes',
+                onChanged: (value) {
+                  unawaited(HapticFeedback.selectionClick());
+                  setState(() => minutes = value);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 9),
+          VaiGlassButton(
+            label: 'Stop after ${minutes.round()} minutes',
+            onPressed: () {
+              Navigator.pop(
+                context,
+                DateTime.now().add(Duration(minutes: minutes.round())),
+              );
+            },
+          ),
+          const SizedBox(height: 22),
           Text('Stop playback at', style: title(context, 23)),
           const SizedBox(height: 12),
           CNDatePicker(
@@ -1449,6 +1800,7 @@ Future<String?> prompt(
   final answer = await CNAlert.show<bool>(
     context: context,
     title: title,
+    fontFamily: vaiFont,
     textFields: [CNAlertTextField(placeholder: hint, obscureText: secret)],
     actions: const [
       CNAlertAction(label: 'Cancel', value: false, isCancel: true),

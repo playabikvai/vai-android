@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:adaptive_liquid_glass/adaptive_liquid_glass.dart';
 import 'package:cupertino_native_better/cupertino_native_better.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' as material;
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -16,6 +19,7 @@ import 'player.dart';
 import 'package:web_socket_channel/io.dart';
 
 part 'views.dart';
+part 'auth_views.dart';
 part 'social.dart';
 
 Future<void> main() async {
@@ -38,6 +42,7 @@ class VaiApp extends StatefulWidget {
 }
 
 class _VaiAppState extends State<VaiApp> {
+  final tabObserver = CNTabBarRouteObserver();
   late String appearance = widget.mode ?? 'Dark';
   late Color? playerAccent = widget.playerAccent == null
       ? null
@@ -53,6 +58,7 @@ class _VaiAppState extends State<VaiApp> {
     return CupertinoApp(
       title: 'VAI Music',
       debugShowCheckedModeBanner: false,
+      navigatorObservers: [tabObserver],
       theme: CupertinoThemeData(
         brightness: appearance == 'System' ? null : brightness,
         primaryColor: const CupertinoDynamicColor.withBrightness(
@@ -61,12 +67,14 @@ class _VaiAppState extends State<VaiApp> {
         ),
         textTheme: const CupertinoTextThemeData(
           textStyle: TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: vaiFont,
+            fontFamilyFallback: vaiFontFallback,
             fontSize: 16,
             color: CupertinoColors.label,
           ),
           actionTextStyle: TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: vaiFont,
+            fontFamilyFallback: vaiFontFallback,
             fontSize: 16,
             color: CupertinoDynamicColor.withBrightness(
               color: Color(0xff067d6a),
@@ -74,20 +82,26 @@ class _VaiAppState extends State<VaiApp> {
             ),
           ),
           navTitleTextStyle: TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: vaiFont,
+            fontFamilyFallback: vaiFontFallback,
             fontSize: 17,
             color: CupertinoColors.label,
             fontWeight: FontWeight.w600,
           ),
           navActionTextStyle: TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: vaiFont,
+            fontFamilyFallback: vaiFontFallback,
             fontSize: 16,
             color: CupertinoDynamicColor.withBrightness(
               color: Color(0xff067d6a),
               darkColor: mint,
             ),
           ),
-          tabLabelTextStyle: TextStyle(fontFamily: 'Inter', fontSize: 10),
+          tabLabelTextStyle: TextStyle(
+            fontFamily: vaiFont,
+            fontFamilyFallback: vaiFontFallback,
+            fontSize: 10,
+          ),
         ),
 
         scaffoldBackgroundColor: appearance == 'System'
@@ -100,13 +114,28 @@ class _VaiAppState extends State<VaiApp> {
       // The native controls still read the framework Cupertino theme.
       // ignore: deprecated_member_use
       builder: (context, child) => CupertinoUiCompatibilityBridge(
-        child: LiquidGlassTheme(
-          data: const LiquidGlassThemeData(
-            defaultMode: kIsWeb ? GlassRenderMode.shader : GlassRenderMode.auto,
-            supportLiquidGlassOnAndroid: true,
-            androidShaderBudget: 2,
+        child: material.Theme(
+          data: material.ThemeData(
+            brightness: brightness,
+            fontFamily: vaiFont,
+            fontFamilyFallback: vaiFontFallback,
           ),
-          child: child!,
+          child: LiquidGlassTheme(
+            data: const LiquidGlassThemeData(
+              defaultMode: kIsWeb
+                  ? GlassRenderMode.shader
+                  : GlassRenderMode.auto,
+              supportLiquidGlassOnAndroid: true,
+              androidShaderBudget: 2,
+            ),
+            child: DefaultTextStyle.merge(
+              style: const TextStyle(
+                fontFamily: vaiFont,
+                fontFamilyFallback: vaiFontFallback,
+              ),
+              child: child!,
+            ),
+          ),
         ),
       ),
       home: VaiShell(
@@ -166,7 +195,8 @@ class VaiShell extends StatefulWidget {
   State<VaiShell> createState() => _VaiShellState();
 }
 
-class _VaiShellState extends State<VaiShell> {
+class _VaiShellState extends State<VaiShell>
+    with SingleTickerProviderStateMixin {
   final api = VaiApi();
   late final player = VaiPlayer(api);
   Json? user;
@@ -180,6 +210,7 @@ class _VaiShellState extends State<VaiShell> {
   String? homeError;
   int tab = 0;
   int uniSection = 0;
+  late final AnimationController pageVeil = AnimationController(vsync: this);
 
   @override
   void initState() {
@@ -253,23 +284,50 @@ class _VaiShellState extends State<VaiShell> {
   }
 
   Future<void> showError(Object error) async {
-    await CNAlert.show<void>(
+    await showGlassAlert(
       context: context,
       title: 'VAI',
       message: error is VaiFailure
           ? error.message
           : 'Something went wrong. Please try again.',
-      actions: const [CNAlertAction(label: 'OK', isDefault: true)],
+      actions: const [GlassDialogAction(label: 'OK')],
     );
   }
 
-  void selectTab(int value) {
-    if (value == 2 || value == tab) return;
+  Future<void> selectTab(int value) async {
+    if (value == tab && !pageVeil.isAnimating) return;
     unawaited(HapticFeedback.selectionClick());
-    setState(() {
-      tab = value;
-      compact = false;
-    });
+    if (MediaQuery.disableAnimationsOf(context)) {
+      pageVeil.reset();
+      setState(() {
+        tab = value;
+        compact = false;
+      });
+      return;
+    }
+    try {
+      await pageVeil
+          .animateTo(
+            1,
+            duration: const Duration(milliseconds: 85),
+            curve: Curves.easeIn,
+          )
+          .orCancel;
+      if (!mounted) return;
+      setState(() {
+        tab = value;
+        compact = false;
+      });
+      await pageVeil
+          .animateBack(
+            0,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+          )
+          .orCancel;
+    } on TickerCanceled {
+      // A newer selection replaces this transition from its current opacity.
+    }
   }
 
   Future<void> signIn() async {
@@ -287,8 +345,33 @@ class _VaiShellState extends State<VaiShell> {
       tab = 0;
       loading = true;
     });
-    await run(() => Future.wait([refreshHome(), refreshLibrary()]));
-    if (mounted) setState(() => loading = false);
+    if (account['musicOnboardingRequired'] == true) {
+      setState(() => loading = false);
+      await finishMusicSetup();
+    } else {
+      await run(() => Future.wait([refreshHome(), refreshLibrary()]));
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> finishMusicSetup() async {
+    final account = user;
+    if (account == null) return;
+    final updated = await Navigator.of(context).push<Json>(
+      CupertinoPageRoute(
+        builder: (_) => MusicOnboarding(api: api, user: account),
+      ),
+    );
+    if (updated == null || !mounted) return;
+    setState(() {
+      user = updated;
+      loading = true;
+    });
+    try {
+      await run(() => Future.wait([refreshHome(), refreshLibrary()]));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
   }
 
   Future<void> logout() => run(() async {
@@ -350,6 +433,13 @@ class _VaiShellState extends State<VaiShell> {
       values[VaiApi.playlistKey] = jsonEncode(lists);
     });
     await refreshLibrary();
+    if (mounted) {
+      CNToast.show(
+        context: context,
+        message: track == null ? 'Playlist created' : 'Added to playlist',
+        style: CNToastStyle.success,
+      );
+    }
   });
 
   Future<void> showTrackMenu(Track track) async {
@@ -357,6 +447,7 @@ class _VaiShellState extends State<VaiShell> {
       context: context,
       title: track.title,
       cancelLabel: 'Cancel',
+      fontFamily: vaiFont,
       actions: [
         if (player.current != null && !player.partyPlayback)
           const CNActionSheetAction(label: 'Add to queue', value: 'queue'),
@@ -382,22 +473,27 @@ class _VaiShellState extends State<VaiShell> {
       case 'artist':
         await openArtist(track.artist);
       case 'playlist':
-        final playlist = await CNActionSheet.show<String>(
-          context: context,
-          title: 'Add to playlist',
-          cancelLabel: 'Cancel',
-          actions: [
-            for (final name in playlists.keys)
-              CNActionSheetAction(label: name, value: name),
-            const CNActionSheetAction(label: 'New playlist', value: ''),
-          ],
-        );
-        if (!mounted || playlist == null) return;
-        final name = playlist.isEmpty
-            ? await prompt(context, 'New playlist', 'Name')
-            : playlist;
-        if (name != null) await changePlaylist(name, track);
+        await addTrackToPlaylist(track);
     }
+  }
+
+  Future<void> addTrackToPlaylist(Track track) async {
+    final playlist = await CNActionSheet.show<String>(
+      context: context,
+      title: 'Add to playlist',
+      cancelLabel: 'Cancel',
+      fontFamily: vaiFont,
+      actions: [
+        for (final name in playlists.keys)
+          CNActionSheetAction(label: name, value: name),
+        const CNActionSheetAction(label: 'New playlist', value: ''),
+      ],
+    );
+    if (!mounted || playlist == null) return;
+    final name = playlist.isEmpty
+        ? await prompt(context, 'New playlist', 'Name')
+        : playlist;
+    if (name != null) await changePlaylist(name, track);
   }
 
   Future<void> play(List<Track> tracks, int index) => run(() async {
@@ -592,7 +688,13 @@ class _VaiShellState extends State<VaiShell> {
       HeroCard(
         api: api,
         track: featured,
-        onTap: featured == null ? signIn : () => play(tracks, 0),
+        onTap: featured != null
+            ? () => play(tracks, 0)
+            : user == null
+            ? signIn
+            : user?['musicOnboardingRequired'] == true
+            ? finishMusicSetup
+            : refreshHome,
       ),
       if (demo)
         Row(
@@ -607,7 +709,18 @@ class _VaiShellState extends State<VaiShell> {
         )
       else
         const SizedBox(height: 19),
-      if (loading && !demo) const Center(child: CupertinoActivityIndicator()),
+      if (loading && !demo)
+        const Center(
+          child: CNProgressIndicator(
+            style: CNProgressStyle.spinner,
+            autoHideOnModal: false,
+          ),
+        ),
+      if (user?['musicOnboardingRequired'] == true)
+        VaiGlassButton(
+          label: 'Finish music setup',
+          onPressed: finishMusicSetup,
+        ),
       if (homeError != null)
         EmptyState(
           CupertinoIcons.exclamationmark_circle,
@@ -855,9 +968,10 @@ class _VaiShellState extends State<VaiShell> {
   );
 
   Future<void> fullPlayer() async {
-    await CNBottomSheet.showCupertino<void>(
+    await showGlassFullScreenCover<void>(
       context: context,
-      pageBuilder: (context) => NowPlaying(
+      semanticLabel: 'Now Playing',
+      builder: (context) => NowPlaying(
         player: player,
         api: api,
         toggleLike: toggleLike,
@@ -865,9 +979,15 @@ class _VaiShellState extends State<VaiShell> {
         run: run,
         menu: showTrackMenu,
         artist: openArtist,
+        playlist: addTrackToPlaylist,
+        album: (track) => openDetail({
+          'id': track.json['releaseId'],
+          'title': track.album,
+          'artwork': track.art,
+        }, artist: false),
         customAccent: widget.playerAccent,
       ),
-    );
+    ).result;
   }
 
   Widget miniPlayer() {
@@ -917,13 +1037,16 @@ class _VaiShellState extends State<VaiShell> {
                 'Shared V Party playback',
                 () {
                   setState(() => uniSection = 1);
-                  selectTab(3);
+                  selectTab(2);
                 },
               )
             else if (player.loading)
               const Padding(
                 padding: EdgeInsets.all(12),
-                child: CupertinoActivityIndicator(),
+                child: CNProgressIndicator(
+                  style: CNProgressStyle.spinner,
+                  autoHideOnModal: false,
+                ),
               )
             else
               StreamBuilder<bool>(
@@ -961,7 +1084,6 @@ class _VaiShellState extends State<VaiShell> {
         tracks: trackRows,
         detail: (item, artist) => openDetail(item, artist: artist),
       ),
-      const SizedBox.shrink(),
       uniPage(),
     ];
     final hideDock = MediaQuery.viewInsetsOf(context).bottom > 120;
@@ -997,10 +1119,24 @@ class _VaiShellState extends State<VaiShell> {
                         padding: EdgeInsets.only(bottom: hideDock ? 0 : 10),
                         child: ScreenInset(
                           bottom: hideDock ? 0 : bottom,
-                          child: IndexedStack(
-                            index: tab,
-                            sizing: StackFit.expand,
-                            children: pages,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              IndexedStack(
+                                index: tab,
+                                sizing: StackFit.expand,
+                                children: pages,
+                              ),
+                              AnimatedBuilder(
+                                animation: pageVeil,
+                                builder: (context, _) => IgnorePointer(
+                                  child: ColoredBox(
+                                    color: paper(dark(context))
+                                        .withValues(alpha: pageVeil.value),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -1020,6 +1156,7 @@ class _VaiShellState extends State<VaiShell> {
                             curve: springCurve,
                             duration: const Duration(milliseconds: 340),
                             child: GlassTabBar(
+                              key: ValueKey(tab),
                               items: const [
                                 GlassTabBarItem(
                                   icon: CupertinoIcons.house,
@@ -1028,10 +1165,6 @@ class _VaiShellState extends State<VaiShell> {
                                 GlassTabBarItem(
                                   icon: CupertinoIcons.search,
                                   label: 'Search',
-                                ),
-                                GlassTabBarItem(
-                                  icon: CupertinoIcons.compass,
-                                  label: 'Lens',
                                 ),
                                 GlassTabBarItem(
                                   icon: CupertinoIcons.book,
@@ -1060,6 +1193,7 @@ class _VaiShellState extends State<VaiShell> {
 
   @override
   void dispose() {
+    pageVeil.dispose();
     player.onChange = null;
     player.onError = null;
     unawaited(player.dispose());

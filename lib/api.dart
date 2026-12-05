@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -30,9 +31,12 @@ class VaiApi {
   static const recordingKey = 'vai:playlist:recordings:v1';
   static const savedKey = 'vai:saved-releases:v1';
 
-  final _client = http.Client();
+  VaiApi({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
   final _storage = const FlutterSecureStorage();
   String? _session;
+  String? _signup;
 
   Future<void> restore() async {
     _session = await _storage.read(key: 'vai_session');
@@ -59,10 +63,27 @@ class VaiApi {
     Json data = const {},
     Map<String, String>? query,
   }) async {
+    const diagnostics = bool.fromEnvironment('VAI_AUTH_DIAGNOSTICS');
+    final traceLogin = diagnostics && method == 'POST' && path == '$auth/login';
+    if (traceLogin) {
+      developer.log(
+        jsonEncode({
+          'method': method,
+          'path': path,
+          'body': {'identifier': data['identifier'], 'password': '[REDACTED]'},
+        }),
+        name: 'VAI auth',
+      );
+    }
     final request = http.Request(method, uri(path, query))
       ..followRedirects = false
       ..headers.addAll({
-        ...mediaHeaders,
+        if (_session != null || (path.startsWith('$auth/') && _signup != null))
+          'Cookie': [
+            if (_session != null) 'vai_session=$_session',
+            if (path.startsWith('$auth/') && _signup != null)
+              'vai_signup=$_signup',
+          ].join('; '),
         'Accept': 'application/json',
         if (method != 'GET') ...{
           'Content-Type': 'application/json',
@@ -77,6 +98,13 @@ class VaiApi {
         .then(http.Response.fromStream)
         .timeout(const Duration(seconds: 35));
     final setCookie = response.headers['set-cookie'];
+    if (path.startsWith('$auth/') && setCookie != null) {
+      final draft = RegExp(r'(?:^|,\s*)vai_signup=([^;,]*)')
+          .firstMatch(setCookie);
+      if (draft != null) {
+        _signup = draft.group(1)!.isEmpty ? null : draft.group(1);
+      }
+    }
     final session = setCookie == null
         ? null
         : RegExp(r'(?:^|,\s*)vai_session=([^;,]*)').firstMatch(setCookie);
@@ -98,6 +126,16 @@ class VaiApi {
         'VAI returned an unexpected response.',
       );
     }
+    if (traceLogin) {
+      developer.log(
+        jsonEncode({
+          'status': response.statusCode,
+          'error': payload['error'],
+          'message': payload['message'],
+        }),
+        name: 'VAI auth',
+      );
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw VaiFailure(
         response.statusCode,
@@ -109,17 +147,46 @@ class VaiApi {
 
   Future<void> clear() async {
     _session = null;
+    _signup = null;
     await _storage.delete(key: 'vai_session');
   }
 
   Future<Json> session() async => object((await get('$auth/me'))['user']);
-  Future<Json> login(String identifier, String password) async => object(
-    (await request(
+  Future<Json> login(String identifier, String password) async {
+    final result = await request(
       'POST',
       '$auth/login',
       data: {'identifier': identifier, 'password': password},
-    ))['user'],
-  );
+    );
+    if (result['authenticated'] != true || _session == null) {
+      throw VaiFailure(502, 'VAI did not open an account session.');
+    }
+    final user = await session();
+    if (user.isEmpty) throw VaiFailure(502, 'VAI did not return your account.');
+    return user;
+  }
+
+  Future<void> startSignup(String email) async {
+    _signup = null;
+    await request('POST', '$auth/signup/start', data: {'email': email});
+  }
+
+  Future<void> verifySignup(String code) async {
+    await request('POST', '$auth/email/verify', data: {'code': code});
+  }
+
+  Future<void> resendSignup() async {
+    await request('POST', '$auth/signup/resend');
+  }
+
+  Future<Json> finishSignup(Json profile) async {
+    final result = await request('POST', '$auth/signup/finish', data: profile);
+    final user = object(result['user']);
+    if (result['authenticated'] != true || user.isEmpty || _session == null) {
+      throw VaiFailure(502, 'VAI did not open an account session.');
+    }
+    return user;
+  }
 
   Future<List<Track>> home() async =>
       rows((await get('$music/home'))['results']).map(Track.new).toList();

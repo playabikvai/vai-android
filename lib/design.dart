@@ -1,6 +1,11 @@
 import 'package:adaptive_liquid_glass/adaptive_liquid_glass.dart';
-import 'package:cupertino_native_better/cupertino_native_better.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:cupertino_ui/cupertino_ui.dart';
+
+const vaiFont = 'Sohne';
+const vaiFontFallback = ['Rokh'];
+const vaiMonoFont = 'SohneMono';
 
 const violet = Color(0xff7c5cff);
 const pink = Color(0xffff5fa2);
@@ -25,12 +30,18 @@ Color accent(BuildContext context) =>
 
 TextStyle title(BuildContext context, [double size = 25]) => TextStyle(
   color: ink(context),
+  fontFamily: vaiFont,
+  fontFamilyFallback: vaiFontFallback,
   fontSize: size,
   fontWeight: FontWeight.w800,
   letterSpacing: -size * .04,
 );
-TextStyle caption(BuildContext context) =>
-    TextStyle(color: muted(context), fontSize: 13, fontFamily: 'Inter');
+TextStyle caption(BuildContext context) => TextStyle(
+  color: muted(context),
+  fontSize: 13,
+  fontFamily: vaiFont,
+  fontFamilyFallback: vaiFontFallback,
+);
 const springCurve = Cubic(.22, 1.24, .38, 1);
 const heroArt = 'assets/images/loadcover.webp';
 
@@ -66,11 +77,50 @@ class IconAction extends StatelessWidget {
   final VoidCallback? onPressed;
   final Color? tint;
   @override
-  Widget build(BuildContext context) => CNButton.icon(
-    customIcon: icon,
+  Widget build(BuildContext context) => GlassButton.icon(
+    icon: icon,
     semanticLabel: name,
-    tint: tint ?? ink(context),
-    onPressed: onPressed,
+    foregroundColor: tint ?? ink(context),
+    shape: GlassButtonShape.circle,
+    onPressed: onPressed == null
+        ? null
+        : () {
+            if (!kIsWeb) HapticFeedback.selectionClick();
+            onPressed!();
+          },
+  );
+}
+
+class VaiGlassButton extends StatelessWidget {
+  const VaiGlassButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => GlassButton(
+    style: GlassButtonStyle.glassProminent,
+    tint: accent(context),
+    foregroundColor: dark(context)
+        ? const Color(0xff051a16)
+        : const Color(0xffffffff),
+    onPressed: onPressed == null
+        ? null
+        : () {
+            if (!kIsWeb) HapticFeedback.selectionClick();
+            onPressed!();
+          },
+    child: Text(
+      label,
+      style: const TextStyle(
+        fontFamily: vaiFont,
+        fontFamilyFallback: vaiFontFallback,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
   );
 }
 
