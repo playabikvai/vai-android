@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:convert';
 import 'dart:ui' as ui;
 
@@ -639,7 +640,28 @@ class _VaiShellState extends State<VaiShell>
                     letterSpacing: 1.15,
                   ),
                 ),
-                Text('Home', style: title(context, 36)),
+                Text(
+                  'Home',
+                  style:
+                      title(
+                        context,
+                        (MediaQuery.sizeOf(context).width * .088).clamp(
+                          27.0,
+                          37.0,
+                        ),
+                      ).copyWith(
+                        fontFamily: 'SohneBreit',
+                        fontFamilyFallback: const [vaiFont, 'Rokh'],
+                        fontWeight: FontWeight.w700,
+                        height: 1,
+                        letterSpacing:
+                            -(MediaQuery.sizeOf(context).width * .088).clamp(
+                              27.0,
+                              37.0,
+                            ) *
+                            .06,
+                      ),
+                ),
               ],
             ),
           ),
@@ -755,6 +777,7 @@ class _VaiShellState extends State<VaiShell>
         const SizedBox(height: 9),
         TrackRail(
           api: api,
+          key: const PageStorageKey('new-frequencies'),
           tracks: tracks.take(8).toList(),
           columns: 2,
           onPlay: (index) => play(tracks, index),
@@ -822,7 +845,7 @@ class _VaiShellState extends State<VaiShell>
         const HomeSectionHeading('Playlists', 'Your music'),
         ...playlists.keys.map(playlistRow),
       ],
-    ].asSliverScreen();
+    ].asSliverScreen(scrollKey: const PageStorageKey('home-feed'));
   }
 
   Future<void> openTrackCollection(String name, List<Track> items) =>
@@ -971,6 +994,9 @@ class _VaiShellState extends State<VaiShell>
     await showGlassFullScreenCover<void>(
       context: context,
       semanticLabel: 'Now Playing',
+      backgroundColor: dark(context)
+          ? const Color(0xff0a1011)
+          : CupertinoColors.white,
       builder: (context) => NowPlaying(
         player: player,
         api: api,
@@ -1152,31 +1178,72 @@ class _VaiShellState extends State<VaiShell>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           miniPlayer(),
-                          AnimatedSize(
-                            curve: springCurve,
-                            duration: const Duration(milliseconds: 340),
-                            child: GlassTabBar(
-                              key: ValueKey(tab),
-                              items: const [
-                                GlassTabBarItem(
-                                  icon: CupertinoIcons.house,
-                                  label: 'Home',
+                          SizedBox(
+                            height: compact ? 48 : 59,
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                const GlassPanel(
+                                  radius: 32,
+                                  child: SizedBox.expand(),
                                 ),
-                                GlassTabBarItem(
-                                  icon: CupertinoIcons.search,
-                                  label: 'Search',
-                                ),
-                                GlassTabBarItem(
-                                  icon: CupertinoIcons.book,
-                                  label: 'Uni',
+                                Row(
+                                  children: [
+                                    for (final (index, icon, label) in const [
+                                      (0, CupertinoIcons.house, 'Home'),
+                                      (1, CupertinoIcons.search, 'Search'),
+                                      (2, CupertinoIcons.book, 'Uni'),
+                                    ])
+                                      Expanded(
+                                        child: Semantics(
+                                          selected: tab == index,
+                                          child: CupertinoButton(
+                                            padding: EdgeInsets.zero,
+                                            pressedOpacity: .8,
+                                            onPressed: () => selectTab(index),
+                                            child: Container(
+                                              margin: const EdgeInsets.all(4),
+                                              decoration: BoxDecoration(
+                                                color: tab == index
+                                                    ? accent(
+                                                        context,
+                                                      ).withValues(alpha: .16)
+                                                    : null,
+                                                borderRadius:
+                                                    BorderRadius.circular(25),
+                                              ),
+                                              alignment: Alignment.center,
+                                              child: Row(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                children: [
+                                                  Icon(
+                                                    icon,
+                                                    size: 19,
+                                                    color: ink(context),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Flexible(
+                                                    child: Text(
+                                                      label,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: caption(context)
+                                                          .copyWith(
+                                                            color: ink(context),
+                                                          ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                               ],
-                              selectedIndex: tab,
-                              onSelected: selectTab,
-                              tint: accent(context),
-                              indicatorColor: mint.withValues(alpha: .16),
-                              height: compact ? 48 : 59,
-                              itemWidth: 160,
                             ),
                           ),
                         ],
@@ -1212,8 +1279,9 @@ class ScreenInset extends InheritedWidget {
 }
 
 extension ScreenList on List<Widget> {
-  Widget asSliverScreen() => Builder(
+  Widget asSliverScreen({Key? scrollKey}) => Builder(
     builder: (context) => ListView(
+      key: scrollKey,
       padding: EdgeInsets.fromLTRB(19, 16, 19, ScreenInset.of(context)),
       children: this,
     ),

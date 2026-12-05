@@ -4,6 +4,9 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeystore = providers.environmentVariable("VAI_KEYSTORE_PATH").orNull
+val isCi = providers.environmentVariable("CI").orNull == "true"
+
 android {
     namespace = "co.playabik.vai_music"
     compileSdk = flutter.compileSdkVersion
@@ -29,11 +32,27 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("vaiRelease") {
+                storeFile = file(releaseKeystore)
+                storePassword = providers.environmentVariable("VAI_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("VAI_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("VAI_KEY_PASSWORD").get()
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = when {
+                releaseKeystore != null -> signingConfigs.getByName("vaiRelease")
+                isCi -> null
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
 }

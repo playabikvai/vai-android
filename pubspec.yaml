@@ -1,7 +1,7 @@
 name: vai_music
 description: VAI Music for Android.
 publish_to: none
-version: 0.2.0+2
+version: 0.2.1+3
 environment:
   sdk: ^3.14.0
   flutter: '>=3.50.0'

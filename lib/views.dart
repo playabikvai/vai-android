@@ -985,6 +985,127 @@ class _CatalogDetailState extends State<CatalogDetail> {
   );
 }
 
+class _BlurredPlayerArtwork extends StatefulWidget {
+  const _BlurredPlayerArtwork({
+    required this.api,
+    required this.path,
+    required this.opacity,
+  });
+
+  final VaiApi api;
+  final String path;
+  final double opacity;
+
+  @override
+  State<_BlurredPlayerArtwork> createState() => _BlurredPlayerArtworkState();
+}
+
+class _BlurredPlayerArtworkState extends State<_BlurredPlayerArtwork> {
+  ImageStream? stream;
+  ImageStreamListener? listener;
+  ui.Image? blurred;
+  int revision = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (stream == null) resolveArtwork();
+  }
+
+  @override
+  void didUpdateWidget(_BlurredPlayerArtwork oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.path != widget.path) resolveArtwork();
+  }
+
+  void resolveArtwork() {
+    detachListener();
+    final request = ++revision;
+    blurred?.dispose();
+    blurred = null;
+    final path = Uri.tryParse(widget.path);
+    final uri = path == null ? null : Uri.parse(VaiApi.origin).resolveUri(path);
+    final ImageProvider<Object> source =
+        widget.path.isNotEmpty && uri?.scheme == 'https' && !kIsWeb
+        ? NetworkImage(
+            uri.toString(),
+            headers: uri!.origin == VaiApi.origin
+                ? widget.api.mediaHeaders
+                : null,
+          )
+        : const AssetImage(heroArt);
+    stream = ResizeImage(
+      source,
+      width: 64,
+    ).resolve(createLocalImageConfiguration(context));
+    listener = ImageStreamListener((frame, _) {
+      detachListener();
+      unawaited(rasterize(frame, request));
+    }, onError: (_, _) => detachListener());
+    stream!.addListener(listener!);
+  }
+
+  void detachListener() {
+    final current = listener;
+    if (current != null) stream?.removeListener(current);
+    listener = null;
+  }
+
+  Future<void> rasterize(ImageInfo frame, int request) async {
+    const bounds = Rect.fromLTWH(0, 0, 64, 64);
+    final image = frame.image;
+    final dimension = math.min(image.width, image.height).toDouble();
+    final source = Rect.fromCenter(
+      center: Offset(image.width / 2, image.height / 2),
+      width: dimension,
+      height: dimension,
+    );
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder)
+      ..saveLayer(
+        bounds,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: 9,
+            sigmaY: 9,
+            tileMode: TileMode.clamp,
+          ),
+      )
+      ..drawImageRect(image, source, bounds, Paint())
+      ..restore();
+    final picture = recorder.endRecording();
+    try {
+      final result = await picture.toImage(64, 64);
+      if (!mounted || request != revision) {
+        result.dispose();
+        return;
+      }
+      setState(() => blurred = result);
+    } on StateError {
+      // The opaque player surface remains usable if rasterization fails.
+    } finally {
+      picture.dispose();
+      frame.dispose();
+    }
+  }
+
+  @override
+  void dispose() {
+    detachListener();
+    blurred?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: RawImage(
+      image: blurred,
+      fit: BoxFit.cover,
+      opacity: AlwaysStoppedAnimation(widget.opacity),
+    ),
+  );
+}
+
 class NowPlaying extends StatefulWidget {
   const NowPlaying({
     super.key,
@@ -1058,73 +1179,12 @@ class _NowPlayingState extends State<NowPlaying> {
         fit: StackFit.expand,
         children: [
           ColoredBox(
-            color: night ? const Color(0xff132024) : const Color(0xfff4f4f2),
+            color: night ? const Color(0xff0a1011) : CupertinoColors.white,
           ),
-          Opacity(
-            opacity: night ? .85 : .34,
-            child: Transform.scale(
-              scale: 1.22,
-              child: ImageFiltered(
-                imageFilter: ui.ImageFilter.blur(
-                  sigmaX: 62,
-                  sigmaY: 62,
-                  tileMode: TileMode.clamp,
-                ),
-                child: ColorFiltered(
-                  colorFilter: const ColorFilter.matrix([
-                    1.16,
-                    -.39,
-                    -.04,
-                    0,
-                    0,
-                    -.12,
-                    .89,
-                    -.04,
-                    0,
-                    0,
-                    -.12,
-                    -.39,
-                    1.24,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    1,
-                    0,
-                  ]),
-                  child: FittedBox(
-                    fit: BoxFit.cover,
-                    child: Artwork(
-                      api: widget.api,
-                      track: track,
-                      size: 188,
-                      radius: 0,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                stops: const [0, .46, 1],
-                colors: night
-                    ? const [
-                        Color(0x23050607),
-                        Color(0x44050607),
-                        Color(0xa0050607),
-                      ]
-                    : const [
-                        Color(0x88f4f4f2),
-                        Color(0x9af4f4f2),
-                        Color(0xe4f4f4f2),
-                      ],
-              ),
-            ),
+          _BlurredPlayerArtwork(
+            api: widget.api,
+            path: track.art,
+            opacity: night ? .28 : .13,
           ),
         ],
       ),
@@ -1152,7 +1212,7 @@ class _NowPlayingState extends State<NowPlaying> {
               children: [
                 Semantics(
                   label: 'Playback position',
-                  child: GlassSlider(
+                  child: PlayerTrackSlider(
                     value: value,
                     max: max,
                     tint: tint,
@@ -1346,10 +1406,22 @@ class _NowPlayingState extends State<NowPlaying> {
                       track.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: title(
-                        context,
-                        (MediaQuery.sizeOf(context).width * .049).clamp(18, 24),
-                      ).copyWith(fontWeight: FontWeight.w700),
+                      style:
+                          title(
+                            context,
+                            (MediaQuery.sizeOf(context).width * .049).clamp(
+                              18,
+                              24,
+                            ),
+                          ).copyWith(
+                            fontFamily: 'SohneBreit',
+                            fontFamilyFallback: const [vaiFont, 'Rokh'],
+                            fontWeight: FontWeight.w700,
+                            letterSpacing:
+                                -(MediaQuery.sizeOf(context).width * .049)
+                                    .clamp(18, 24) *
+                                .035,
+                          ),
                     ),
                   ),
                   const SizedBox(height: 5),
@@ -1400,17 +1472,35 @@ class _NowPlayingState extends State<NowPlaying> {
             children: [
               Expanded(child: Text('Up next', style: title(context, 23))),
               Text(
-                '${player.queue.length - start} tracks',
+                '${player.queue.length - player.index} tracks',
                 style: caption(context),
               ),
             ],
           ),
-          if (start >= player.queue.length)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 18),
-              child: Text('Nothing is queued.'),
-            )
-          else
+          if (player.current case final current?)
+            Container(
+              height: 65,
+              margin: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(
+                color: mint.withValues(alpha: .13),
+                border: Border.all(
+                  color: accent(context).withValues(alpha: .45),
+                ),
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Semantics(
+                selected: true,
+                label: 'Now playing',
+                child: TrackRow(
+                  api: widget.api,
+                  track: current,
+                  index: player.index,
+                  onTap: () => setState(() => queueVisible = false),
+                ),
+              ),
+            ),
+          if (start < player.queue.length)
             Expanded(
               child: material.ReorderableListView.builder(
                 buildDefaultDragHandles: false,
@@ -1472,9 +1562,7 @@ class _NowPlayingState extends State<NowPlaying> {
         widget.customAccent ??
         (night ? const Color(0xfff8f8f8) : const Color(0xff111517));
     return CupertinoPageScaffold(
-      backgroundColor: night
-          ? const Color(0xff0a1011)
-          : const Color(0xfff4f4f2),
+      backgroundColor: night ? const Color(0xff0a1011) : CupertinoColors.white,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -1516,26 +1604,12 @@ class _NowPlayingState extends State<NowPlaying> {
                                   'Close Now Playing',
                                   () => Navigator.pop(context),
                                 ),
-                                GlassMenuButton(
-                                  semanticLabel: 'Playback options',
-                                  items: [
-                                    GlassMenuItem(
-                                      label: 'Track options',
-                                      icon: CupertinoIcons.music_note,
-                                      onSelected: () => unawaited(
-                                        perform(() => widget.menu(track)),
-                                      ),
-                                    ),
-                                    if (!player.partyPlayback)
-                                      GlassMenuItem(
-                                        label: player.sleepUntil == null
-                                            ? 'Sleep timer'
-                                            : 'Sleep timer scheduled',
-                                        icon: CupertinoIcons.timer,
-                                        onSelected: () =>
-                                            unawaited(chooseSleepTimer()),
-                                      ),
-                                  ],
+                                IconAction(
+                                  CupertinoIcons.ellipsis,
+                                  'Playback options',
+                                  () => unawaited(
+                                    perform(() => widget.menu(track)),
+                                  ),
                                 ),
                               ],
                             ),
@@ -1552,7 +1626,7 @@ class _NowPlayingState extends State<NowPlaying> {
                               curve: springCurve,
                               child: queueVisible && !player.partyPlayback
                                   ? queue(
-                                      (screen.height * .36).clamp(180.0, 370.0),
+                                      (screen.height * .36).clamp(210.0, 370.0),
                                     )
                                   : artworkAndInfo(
                                       track,
@@ -1591,7 +1665,7 @@ class _NowPlayingState extends State<NowPlaying> {
                                     Expanded(
                                       child: Semantics(
                                         label: 'Playback volume',
-                                        child: GlassSlider(
+                                        child: PlayerTrackSlider(
                                           value: state.data ?? 1,
                                           tint: sliderTint,
                                           onChangeStart: (_) => unawaited(
@@ -1641,6 +1715,13 @@ class _NowPlayingState extends State<NowPlaying> {
                                       tint: queueVisible
                                           ? accent(context)
                                           : null,
+                                    ),
+                                    IconAction(
+                                      CupertinoIcons.timer,
+                                      'Sleep timer',
+                                      player.partyPlayback
+                                          ? null
+                                          : chooseSleepTimer,
                                     ),
                                     IconAction(
                                       CupertinoIcons.share,

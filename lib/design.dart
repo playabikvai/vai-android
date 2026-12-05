@@ -174,3 +174,136 @@ class SectionTitle extends StatelessWidget {
     ],
   );
 }
+
+class PlayerTrackSlider extends StatefulWidget {
+  const PlayerTrackSlider({
+    super.key,
+    required this.value,
+    required this.tint,
+    this.max = 1,
+    this.semanticFormatter,
+    this.onChangeStart,
+    this.onChanged,
+    this.onChangeEnd,
+  });
+
+  final double value;
+  final double max;
+  final Color tint;
+  final String Function(double)? semanticFormatter;
+  final ValueChanged<double>? onChangeStart;
+  final ValueChanged<double>? onChanged;
+  final ValueChanged<double>? onChangeEnd;
+
+  @override
+  State<PlayerTrackSlider> createState() => _PlayerTrackSliderState();
+}
+
+class _PlayerTrackSliderState extends State<PlayerTrackSlider> {
+  double? dragged;
+
+  void commit(double value) {
+    widget.onChangeStart?.call(value);
+    widget.onChanged?.call(value);
+    widget.onChangeEnd?.call(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onChanged != null;
+    final value = (dragged ?? widget.value).clamp(0.0, widget.max);
+    final fraction = widget.max > 0 ? value / widget.max : 0.0;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    return RepaintBoundary(
+      child: Semantics(
+        slider: true,
+        enabled: enabled,
+        value:
+            widget.semanticFormatter?.call(value) ??
+            '${(fraction * 100).round()}%',
+        onIncrease: enabled
+            ? () => commit((value + widget.max / 20).clamp(0.0, widget.max))
+            : null,
+        onDecrease: enabled
+            ? () => commit((value - widget.max / 20).clamp(0.0, widget.max))
+            : null,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            double fromX(double x) {
+              final position = (x / constraints.maxWidth).clamp(0.0, 1.0);
+              return (rtl ? 1 - position : position) * widget.max;
+            }
+
+            return GestureDetector(
+              excludeFromSemantics: true,
+              behavior: HitTestBehavior.opaque,
+              onTapUp: enabled
+                  ? (event) => commit(fromX(event.localPosition.dx))
+                  : null,
+              onHorizontalDragStart: enabled
+                  ? (event) {
+                      final next = fromX(event.localPosition.dx);
+                      setState(() => dragged = next);
+                      widget.onChangeStart?.call(next);
+                      widget.onChanged?.call(next);
+                    }
+                  : null,
+              onHorizontalDragUpdate: enabled
+                  ? (event) {
+                      final next = fromX(event.localPosition.dx);
+                      setState(() => dragged = next);
+                      widget.onChanged?.call(next);
+                    }
+                  : null,
+              onHorizontalDragEnd: enabled
+                  ? (_) {
+                      widget.onChangeEnd?.call(dragged ?? value);
+                      setState(() => dragged = null);
+                    }
+                  : null,
+              onHorizontalDragCancel: enabled
+                  ? () {
+                      widget.onChangeEnd?.call(widget.value);
+                      setState(() => dragged = null);
+                    }
+                  : null,
+              child: SizedBox(
+                height: 34,
+                child: Center(
+                  child: AnimatedContainer(
+                    duration: MediaQuery.disableAnimationsOf(context)
+                        ? Duration.zero
+                        : const Duration(milliseconds: 150),
+                    curve: springCurve,
+                    height: dragged == null ? 6 : 10,
+                    decoration: BoxDecoration(
+                      color: widget.tint.withValues(
+                        alpha: dark(context) ? .29 : .22,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: FractionallySizedBox(
+                        widthFactor: fraction,
+                        heightFactor: 1,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: widget.tint.withValues(
+                              alpha: dark(context) ? .95 : .85,
+                            ),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
